@@ -1,0 +1,7 @@
+{
+  "name": "dev-workflow",
+  "version": "1.0.0",
+  "description": "Plan features as small stories and split stories.",
+  "author": { "name": "Reem" },
+  "license": "MIT"
+}

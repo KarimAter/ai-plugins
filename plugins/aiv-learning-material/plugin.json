@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "aiv-learning-material",
+  "version": "1.5.0",
+  "description": "Produce AIV learning content: turn a roadmap topic into a reviewed Markdown study document, and turn an approved study document into one LinkedIn post idea told at three lengths (Short, Medium, Long). Story files carry prose only. Hook-enforced draft, roadmap, grounding and replace-never-patch gates.",
+  "author": {
+    "name": "Karim Ater"
+  },
+  "license": "MIT",
+  "keywords": [
+    "aiv",
+    "learning-material",
+    "documentation",
+    "roadmap",
+    "markdown"
+  ]
+}

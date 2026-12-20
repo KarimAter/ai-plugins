@@ -1,0 +1,392 @@
+<title>Ma2eDa Ad Maker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: editor panel + live ad preview. The ad itself (.stage) is a fixed 1080px-wide
+   canvas (3:4 post or 9:16 story) with the category's own colours; only the panel follows the theme. */
+{{FONTS}}
+:root{
+  --bg:#f4efeb; --panel:#ffffff; --fg:#2b211b; --muted:#7a6a60; --line:#e3d8d0; --accent:#9f4212; --accent-fg:#fff;
+  --ui:"Alexandria",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1b1715;--panel:#26201d;--fg:#f1e8e2;--muted:#b3a399;--line:#3a312c;--accent:#e08a55;--accent-fg:#1b1715;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1b1715;--panel:#26201d;--fg:#f1e8e2;--muted:#b3a399;--line:#3a312c;--accent:#e08a55;--accent-fg:#1b1715;color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
+.app{max-width:1040px;margin:0 auto;display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:760px){.app{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.panel h1{font-size:18px;margin:0;font-weight:800}
+.panel p.hint{margin:0;color:var(--muted);font-size:12.5px;line-height:1.7}
+label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+textarea,input,select{font:inherit;font-weight:400;font-size:14px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;box-sizing:border-box}
+textarea{min-height:130px;resize:vertical;line-height:1.8}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:inherit;font-size:14px;font-weight:600;padding:10px;border:0;background:transparent;color:var(--fg);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{font:inherit;font-size:14px;font-weight:700;padding:12px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn:focus-visible,.seg button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.status{font-size:12.5px;color:var(--muted);min-height:1.2em;margin:0}
+.preview{min-width:0}
+.stage-wrap{position:relative;width:100%;max-width:560px;margin:0 auto;overflow:hidden;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.meta{text-align:center;color:var(--muted);font-size:12px;margin-top:8px}
+
+/* ───────────────────────── THE AD (fixed canvas) ───────────────────────── */
+.stage{position:absolute;top:0;left:0;width:1080px;transform-origin:top left;overflow:hidden;direction:rtl;
+  font-family:"Alexandria",sans-serif;color:var(--c-ink);background:var(--c-bg);display:flex;flex-direction:column}
+.stage.post{height:1440px}
+.stage.story{height:1920px}
+.stage *{box-sizing:border-box}
+.stage{background:var(--c-bg)}
+.stage > .fruit{position:absolute;inset:0;z-index:0;pointer-events:none;background-image:var(--c-pattern);background-repeat:repeat;background-size:1080px auto;opacity:.55}
+.stage > .hd,.stage > .bd{position:relative;z-index:1}
+
+/* header: full-width hero image (the original template header, text removed) with the live
+   title sitting on its clean right side; soft gradient into the page at the bottom */
+.hd{position:relative;flex:none;overflow:hidden;background:var(--c-bg)}
+.hd::after{content:"";position:absolute;left:0;right:0;bottom:0;z-index:2;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--c-bg) 0%,transparent),var(--c-bg))}
+.post .hd{height:440px}
+.story .hd{height:640px}
+.post .hd::after{height:120px}
+.story .hd::after{height:150px}
+.hd .hero{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.post .hd .hero{object-position:center 42%}
+.story .hd .hero{object-position:center 30%}
+.hd .titles{position:absolute;z-index:3;text-align:center;display:flex;flex-direction:column;align-items:center}
+.post .hd .titles{top:var(--tt-post,84px);width:var(--tw-post,430px);right:var(--tr-post,40px);gap:10px}
+.story .hd .titles{top:var(--tt-story,160px);width:var(--tw-story,430px);right:var(--tr-story,40px);gap:16px}
+.hd h2{margin:0;font-weight:800;color:var(--c-primary);line-height:1.12;white-space:nowrap;text-shadow:0 2px 0 color-mix(in srgb,var(--c-primary) 18%,transparent),0 10px 24px color-mix(in srgb,var(--c-primary) 18%,transparent)}
+.post .hd h2{font-size:calc(120px * var(--ts-post,1))}
+.story .hd h2{font-size:calc(150px * var(--ts-story,1))}
+.hd .sub{color:var(--c-ink);font-weight:400;line-height:1.45}
+.post .hd .sub{font-size:33px}
+.story .hd .sub{font-size:42px}
+/* divider under the title block: fine line, heart in the middle */
+.hd .divider{display:flex;align-items:center;gap:14px;color:var(--c-primary)}
+.post .hd .divider{width:300px}
+.story .hd .divider{width:360px}
+.hd .divider i{flex:1;height:3px;border-radius:3px}
+.hd .divider i:first-child{background:linear-gradient(to left,var(--c-primary) 30%,color-mix(in srgb,var(--c-primary) 25%,transparent))}
+.hd .divider i:last-child{background:linear-gradient(to right,var(--c-primary) 30%,color-mix(in srgb,var(--c-primary) 25%,transparent))}
+.hd .divider svg{flex:none;fill:var(--c-primary)}
+.post .hd .divider svg{width:30px;height:30px}
+.story .hd .divider svg{width:38px;height:38px}
+/* brand logo, top-left over the photo: tree + wordmark in the category colour, fruits in their own colours */
+.hd .brand{position:absolute;z-index:3}
+.post .hd .brand{left:18px;top:14px;width:150px}
+.story .hd .brand{left:22px;top:18px;width:180px}
+.hd .brand .halo{position:absolute;left:-18%;top:-26%;width:136%;height:152%;border-radius:50%;background:radial-gradient(closest-side,rgba(250,243,232,.95),rgba(250,243,232,.82) 55%,rgba(250,243,232,0))}
+.hd .brand .tree{position:absolute;inset:0;background:var(--c-primary);-webkit-mask:var(--c-logo-mask) center/100% 100% no-repeat;mask:var(--c-logo-mask) center/100% 100% no-repeat}
+.hd .brand img{position:relative;display:block;width:100%;height:auto}
+
+/* body column */
+.bd{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+/* the story box takes all the free height; the other blocks keep their natural size */
+.bd > .card:not(.quote),.bd > .duo{flex:none}
+.post .bd{padding:4px 40px 36px;gap:16px}
+.story .bd{padding:6px 48px 56px;gap:24px}
+.card{position:relative;border:1.5px solid var(--c-line);border-radius:28px;background:linear-gradient(180deg,#fff,var(--c-card));box-shadow:0 1px 0 #fff inset,0 2px 4px color-mix(in srgb,var(--c-primary) 6%,transparent),0 14px 34px -10px color-mix(in srgb,var(--c-primary) 22%,transparent)}
+.card::after{content:"";position:absolute;inset:8px;border:1px solid color-mix(in srgb,var(--c-primary) 22%,transparent);border-radius:21px;pointer-events:none}
+
+/* quote card — grows to take the free space */
+.quote{flex:1;min-height:0;display:flex}
+.quote .q{position:absolute;font-weight:800;color:var(--c-primary);line-height:1;opacity:.9}
+.post .quote .q{font-size:76px}
+.story .quote .q{font-size:96px}
+.quote .q.open{top:14px;right:30px}
+.quote .q.close{bottom:-14px;left:30px}
+.quote .sprig{position:absolute;left:12px;top:10px;transform:scaleY(-1);opacity:.9}
+.post .quote .sprig{width:70px}
+.story .quote .sprig{width:86px}
+.quote .body{position:relative;z-index:1;flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.post .quote .body{padding:56px 76px 50px}
+.story .quote .body{padding:70px 86px 64px}
+.quote .text{margin:0;text-align:center;font-weight:600;color:var(--c-ink);line-height:1.7;text-wrap:balance;white-space:pre-line}
+.quote .empty{color:var(--c-muted);font-weight:400}
+
+/* campaign: [collected | GOAL | remaining] then the progress bar */
+.camp{display:flex;flex-direction:column}
+.post .camp{padding:18px 44px 24px;gap:14px}
+.story .camp{padding:26px 54px 32px;gap:20px}
+.camp .nums{display:grid;grid-template-columns:1fr 1.25fr 1fr;align-items:end;text-align:center}
+.camp .lbl{display:block;color:var(--c-primary);font-weight:400;line-height:1.5}
+.post .camp .lbl{font-size:24px}
+.story .camp .lbl{font-size:31px}
+.camp b{display:block;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+.post .camp .nums b{font-size:40px}
+.story .camp .nums b{font-size:52px}
+.post .camp .nums .goal b{font-size:54px}
+.story .camp .nums .goal b{font-size:70px}
+.camp .goal b{color:var(--c-primary)}
+.camp .goal small{font-weight:600;color:var(--c-ink)}
+.post .camp .goal small{font-size:24px}
+.story .camp .goal small{font-size:30px}
+.camp .bar{width:100%;background:var(--c-track);border-radius:99px;direction:rtl;box-shadow:inset 0 1px 2px rgba(0,0,0,.06)}
+.post .camp .bar{height:18px}
+.story .camp .bar{height:24px}
+.camp .bar i{position:relative;display:block;height:100%;border-radius:99px;background:linear-gradient(to left,var(--c-primary),color-mix(in srgb,var(--c-primary) 72%,#fff));box-shadow:0 4px 12px color-mix(in srgb,var(--c-primary) 35%,transparent)}
+.camp .bar i::after{content:"";position:absolute;top:50%;transform:translateY(-50%);border-radius:50%;background:#fff;border:4px solid var(--c-primary);box-sizing:border-box;box-shadow:0 2px 6px color-mix(in srgb,var(--c-primary) 35%,transparent)}
+.post .camp .bar i::after{width:30px;height:30px;left:-15px}
+.story .camp .bar i::after{width:38px;height:38px;left:-19px}
+
+/* mission */
+.mission{display:flex;align-items:center}
+.post .mission{padding:12px 26px;gap:20px}
+.story .mission{padding:18px 32px;gap:26px}
+.mission img.ic{flex:none}
+.post .mission img.ic{width:96px}
+.story .mission img.ic{width:120px}
+.mission .sep{flex:none;width:2px;align-self:stretch;background:linear-gradient(to bottom,transparent,var(--c-primary),transparent);opacity:.6;margin-block:6px}
+.mission p{margin:0;flex:1;line-height:1.7;font-weight:400}
+.post .mission p{font-size:24px}
+.story .mission p{font-size:31px}
+.mission .sprig{flex:none;opacity:.9}
+.post .mission .sprig{width:62px}
+.story .mission .sprig{width:86px}
+
+/* two info cards: badge beside title, ornament, then text */
+.duo{display:grid;grid-template-columns:1fr 1fr}
+.post .duo{gap:14px}
+.story .duo{gap:20px}
+.info{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.post .info{padding:16px 18px 18px;gap:8px}
+.story .info{padding:24px 24px 26px;gap:12px}
+.info .head{display:flex;align-items:center;gap:12px}
+.info .badge{flex:none;border-radius:50%;background:linear-gradient(145deg,color-mix(in srgb,var(--c-primary) 80%,#fff),var(--c-primary) 60%);display:grid;place-items:center;box-shadow:0 0 0 5px color-mix(in srgb,var(--c-primary) 12%,transparent),0 6px 14px color-mix(in srgb,var(--c-primary) 30%,transparent)}
+.post .info .badge{width:48px;height:48px}
+.story .info .badge{width:56px;height:56px}
+.info .badge svg{width:56%;height:56%;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.info h3{margin:0;color:var(--c-primary);font-weight:800;line-height:1.3}
+.post .info h3{font-size:26px}
+.story .info h3{font-size:29px}
+.info .orn{display:flex;align-items:center;gap:8px;width:72%;color:var(--c-primary)}
+.info .orn::before{content:"";flex:1;height:1.5px;background:linear-gradient(to left,var(--c-primary),transparent);opacity:.7}
+.info .orn::after{content:"";flex:1;height:1.5px;background:linear-gradient(to right,var(--c-primary),transparent);opacity:.7}
+.info .orn i{width:9px;height:9px;transform:rotate(45deg);border:1.5px solid var(--c-primary)}
+.info ul{margin:0;padding:0 24px 0 0;text-align:right;line-height:1.55}
+.post .info ul{font-size:17.5px}
+.story .info ul{font-size:22px}
+.info p{margin:auto 0;line-height:1.7}
+.post .info p{font-size:20px}
+.story .info p{font-size:26px}
+
+/* screenshot mode */
+.shot{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.shot .holder{position:relative;flex:none}
+.shot .tip{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:rgba(0,0,0,.72);color:#fff;font-size:13px;padding:8px 14px;border-radius:99px;transition:opacity .6s;white-space:nowrap}
+.result{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;padding-top:calc(16px + env(safe-area-inset-top,0px));padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.result img{max-height:78vh;max-width:100%;border-radius:6px}
+.result p{color:#fff;margin:0;font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){.shot .tip{transition:none}}
+</style>
+
+<div class="app">
+  <section class="panel" aria-label="بيانات الإعلان" dir="rtl">
+    <h1>صانع إعلانات المائدة</h1>
+    <label for="cat">الفئة<select id="cat"></select></label>
+    <div>
+      <div style="font-size:13px;font-weight:600;margin-bottom:6px">المقاس</div>
+      <div class="seg" role="group" aria-label="المقاس">
+        <button type="button" id="fmt-post" aria-pressed="true">بوست 3:4</button>
+        <button type="button" id="fmt-story" aria-pressed="false">ستوري 9:16</button>
+      </div>
+    </div>
+    <label for="story">قصة الحالة<textarea id="story"></textarea></label>
+    <div class="row">
+      <label for="target">الهدف (جنيه)<input id="target" type="number" inputmode="numeric" min="0" step="250"></label>
+      <label for="collected">تم تجميع (جنيه)<input id="collected" type="number" inputmode="numeric" min="0" step="250"></label>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="dl">تحميل الصورة</button>
+      <button type="button" class="btn ghost" id="shot">وضع لقطة الشاشة</button>
+    </div>
+    <p class="status" id="status" role="status"></p>
+    <p class="hint">«تحميل الصورة» يحفظ صورة بالمقاس الدقيق (1080×1440 للبوست، 1080×1920 للستوري). «وضع لقطة الشاشة» يعرض الإعلان وحده على الشاشة كاملة لتأخذ لقطة شاشة، ثم المس الشاشة للرجوع.</p>
+  </section>
+  <section class="preview" aria-label="معاينة">
+    <div class="stage-wrap" id="wrap">
+      <div class="stage post" id="stage">
+        <div class="fruit" aria-hidden="true"></div>
+        <header class="hd">
+          <img class="hero" id="hero" alt="">
+          <div class="titles"><h2 id="title"></h2><div class="sub" id="sub"></div><div class="divider" aria-hidden="true"><i></i><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.2 0 3.7 1.3 5.3 3.2 1.6-1.9 3.1-3.2 5.3-3.2 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg><i></i></div></div>
+          <div class="brand"><div class="halo"></div><div class="tree"></div><img id="logoFruits" alt="المائدة"></div>
+        </header>
+        <main class="bd">
+          <div class="card quote">
+            <span class="q open">”</span><span class="q close">“</span>
+            <img class="sprig" id="sprigQuote" alt="">
+            <div class="body" id="quoteBody"><p class="text" id="quoteText"></p></div>
+          </div>
+          <div class="card camp">
+            <div class="nums">
+              <div><span class="lbl">تم تجميع</span><b id="got"></b></div>
+              <div class="goal"><span class="lbl">الهدف</span><b id="goal"></b><small>جنيه</small></div>
+              <div><span class="lbl">المتبقي</span><b id="left"></b></div>
+            </div>
+            <div class="bar"><i id="bar"></i></div>
+          </div>
+          <div class="card mission">
+            <img class="ic" id="missionIcon" alt="">
+            <div class="sep"></div>
+            <p id="missionText"></p>
+            <img class="sprig" id="sprigMission" alt="">
+          </div>
+          <div class="duo">
+            <div class="card info">
+              <div class="head"><div class="badge"><svg viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></div>
+              <h3 id="c1Title"></h3></div><div class="orn"><i></i></div>
+              <ul id="c1List"></ul>
+            </div>
+            <div class="card info">
+              <div class="head"><div class="badge"><svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></div>
+              <h3 id="c2Title"></h3></div><div class="orn"><i></i></div>
+              <p id="c2Text"></p>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+    <div class="meta" id="meta"></div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<script>
+// ── Shared images: fruit pattern + logo (same for every category) ──
+const A = {{ASSETS}};
+
+// ── Category configs (injected by build_page.py from categories/*/config.json) ──
+const CATS = {{CATS}};
+const SIZE = { post:[1080,1440], story:[1080,1920] };
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), wrap = $('wrap');
+const KEY = 'ma2eda-ad-maker:v1';
+let state = { cat:Object.keys(CATS)[0], fmt:'post', byCat:{} };
+try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && CATS[s.cat]) state = Object.assign(state, s); } catch(e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e) {} };
+const data = () => state.byCat[state.cat] || (state.byCat[state.cat] = Object.assign({}, CATS[state.cat].sample));
+const fmtN = n => Math.max(0, Math.round(+n || 0)).toLocaleString('en-US');
+
+// fill the category select
+for (const [k,c] of Object.entries(CATS)) { const o = document.createElement('option'); o.value = k; o.textContent = c.name; $('cat').append(o); }
+
+function applyCategory() {
+  const c = CATS[state.cat];
+  const v = stage.style; const v_set = (k, val) => v.setProperty(k, val);
+  v.setProperty('--c-primary', c.colors.primary); v.setProperty('--c-ink', c.colors.ink); v.setProperty('--c-bg', c.colors.bg);
+  v.setProperty('--c-card', c.colors.card); v.setProperty('--c-line', c.colors.line); v.setProperty('--c-track', c.colors.track); v.setProperty('--c-muted', c.colors.muted);
+  $('hero').src = c.assets.hero; $('sprigQuote').src = c.assets.sprig; $('sprigMission').src = c.assets.sprig;
+  $('missionIcon').src = c.assets.missionIcon;
+  v.setProperty('--c-pattern', `url(${A.pattern})`); v.setProperty('--c-logo-mask', `url(${A.logoMask})`); $('logoFruits').src = A.logoFruits;
+  $('title').textContent = c.title; $('sub').innerHTML = ''; c.subtitle.split('\n').forEach((t,i)=>{ if(i) $('sub').append(document.createElement('br')); $('sub').append(t); });
+  // optional per-category title placement (when the hero's curved line / leaves reach further in)
+  for (const f of ['post','story']) {
+    const b = (c.titleBox || {})[f] || {};
+    for (const [k, val] of [['tt', b.top], ['tw', b.width], ['tr', b.right]]) val != null ? v_set(`--${k}-${f}`, val + 'px') : v.removeProperty(`--${k}-${f}`);
+    b.scale != null ? v_set(`--ts-${f}`, b.scale) : v.removeProperty(`--ts-${f}`);
+  }
+  $('missionText').textContent = c.mission;
+  $('c1Title').textContent = c.card1.title; $('c1List').replaceChildren(...c.card1.items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  $('c2Title').textContent = c.card2.title; $('c2Text').textContent = c.card2.text;
+}
+
+function render() {
+  const d = data();
+  stage.className = 'stage ' + state.fmt;
+  $('fmt-post').setAttribute('aria-pressed', state.fmt === 'post'); $('fmt-story').setAttribute('aria-pressed', state.fmt === 'story');
+  const t = Math.max(0, +d.target || 0), g = Math.min(Math.max(0, +d.collected || 0), t || Infinity);
+  $('goal').textContent = fmtN(t); $('got').textContent = fmtN(g); $('left').textContent = fmtN(t - g);
+  $('bar').style.width = (t ? (g / t * 100) : 0) + '%';
+  const qt = $('quoteText');
+  qt.textContent = (d.story || '').trim() || 'اكتب قصة الحالة هنا';
+  qt.classList.toggle('empty', !(d.story || '').trim());
+  fitTitle(); fitQuote(); scalePreview();
+  const [w,h] = SIZE[state.fmt]; $('meta').textContent = `${w} × ${h} بكسل`;
+}
+
+// shrink the title to one line inside its column (long titles like «مساعدات طبية»)
+function fitTitle() {
+  const el = $('title'), col = el.parentElement;
+  el.style.fontSize = '';
+  let f = parseFloat(getComputedStyle(el).fontSize);
+  while (el.scrollWidth > col.clientWidth && f > 40) { f -= 4; el.style.fontSize = f + 'px'; }
+}
+
+// shrink-to-fit the story text inside the quote box
+function fitQuote() {
+  const box = $('quoteBody'), el = $('quoteText');
+  let lo = 20, hi = state.fmt === 'story' ? 62 : 50;
+  el.style.fontSize = hi + 'px';
+  if (el.scrollHeight <= box.clientHeight - 2 && el.scrollWidth <= box.clientWidth) return;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2; el.style.fontSize = mid + 'px';
+    if (el.scrollHeight <= box.clientHeight - 2) lo = mid; else hi = mid;
+  }
+  el.style.fontSize = lo + 'px';
+}
+
+function scalePreview() {
+  if (stage.parentElement !== wrap) return;
+  const [w,h] = SIZE[state.fmt];
+  const s = wrap.clientWidth / w;
+  stage.style.transform = `scale(${s})`; wrap.style.height = (h * s) + 'px';
+}
+
+// ── inputs ──
+function loadInputs() { const d = data(); $('cat').value = state.cat; $('story').value = d.story || ''; $('target').value = d.target || ''; $('collected').value = d.collected || ''; }
+$('cat').addEventListener('change', e => { state.cat = e.target.value; applyCategory(); loadInputs(); render(); save(); });
+$('fmt-post').addEventListener('click', () => { state.fmt = 'post'; render(); save(); });
+$('fmt-story').addEventListener('click', () => { state.fmt = 'story'; render(); save(); });
+for (const id of ['story','target','collected']) $(id).addEventListener('input', e => {
+  data()[id] = id === 'story' ? e.target.value : +e.target.value; render(); save();
+});
+window.addEventListener('resize', scalePreview);
+
+// ── export ──
+const status = msg => { $('status').textContent = msg; };
+async function renderPng() {
+  const [w,h] = SIZE[state.fmt];
+  const opts = { width:w, height:h, pixelRatio:1, cacheBust:false, style:{ transform:'none', position:'relative' } };
+  await document.fonts.ready;
+  await htmlToImage.toBlob(stage, opts);          // first pass warms up images & fonts (needed on Safari)
+  return htmlToImage.toBlob(stage, opts);
+}
+let downloads = null;
+if (window.claude && claude.use) claude.use('downloads').then(n => { downloads = n; }).catch(() => {});
+$('dl').addEventListener('click', async () => {
+  status('جارٍ تجهيز الصورة…');
+  let blob;
+  try { blob = await renderPng(); } catch (e) { status('تعذّر إنشاء الصورة. جرّب «وضع لقطة الشاشة».'); return; }
+  const name = `${state.cat}-${state.fmt}-${new Date().toISOString().slice(0,10)}.png`;
+  if (downloads) {
+    try { await downloads.save({ filename:name, data:blob }); status('تم الحفظ.'); return; }
+    catch (e) { if (e && e.code === 'declined') { status('تم الإلغاء.'); return; } }
+  }
+  // fallback: show the image so it can be saved with a long-press
+  const ov = document.createElement('div'); ov.className = 'result'; ov.dir = 'rtl';
+  const img = new Image(); img.src = URL.createObjectURL(blob); img.alt = 'الإعلان';
+  const p = document.createElement('p'); p.textContent = 'اضغط مطولاً على الصورة لحفظها. المس خارجها للإغلاق.';
+  ov.append(img, p); ov.addEventListener('click', ev => { if (ev.target !== img) ov.remove(); });
+  document.body.append(ov); status('');
+});
+
+// ── screenshot mode: the ad alone, as large as the screen allows ──
+$('shot').addEventListener('click', () => {
+  const [w,h] = SIZE[state.fmt];
+  const ov = document.createElement('div'); ov.className = 'shot'; ov.style.background = CATS[state.cat].colors.bg;
+  const holder = document.createElement('div'); holder.className = 'holder';
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.textContent = 'خذ لقطة شاشة الآن · المس للرجوع';
+  ov.append(holder, tip); document.body.append(ov);
+  const fit = () => { const s = Math.min(innerWidth / w, innerHeight / h); holder.style.width = w*s+'px'; holder.style.height = h*s+'px'; stage.style.transform = `scale(${s})`; };
+  holder.append(stage); fit(); window.addEventListener('resize', fit);
+  setTimeout(() => { tip.style.opacity = '0'; }, 1800);
+  ov.addEventListener('click', () => { window.removeEventListener('resize', fit); wrap.append(stage); ov.remove(); scalePreview(); });
+});
+
+applyCategory(); loadInputs(); render();
+document.fonts.ready.then(render);
+</script>

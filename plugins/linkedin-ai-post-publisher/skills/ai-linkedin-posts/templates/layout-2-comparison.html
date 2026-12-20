@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="_base.css">
+<style>
+.cols{display:flex;margin-bottom:26px;}
+.col{flex:1;margin-right:18px;background:rgba(255,255,255,.04);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;}
+.col-a{border:1px solid rgba(230,0,0,.35);}
+.col-b{border:1px solid rgba(139,61,155,.5);margin-right:0;}
+.tag{align-self:flex-start;display:inline-flex;padding:8px 18px;border-radius:999px;font-weight:700;font-size:16px;letter-spacing:.1em;color:#fff;text-transform:uppercase;margin-bottom:10px;}
+.tag-a{background:#E60000;} .tag-b{background:#8B3D9B;}
+.col svg{width:100%;display:block;}
+.col-note{margin-top:auto;padding-top:14px;font-size:24px;color:#a5a2ab;line-height:1.35;}
+</style></head><body>
+<div class="canvas">
+  <div class="glow-a"></div><div class="glow-b"></div>
+  <div class="inner">
+    <div class="top"><div class="badge">{{TRACK}}</div><img class="icon" src="../assets/ai-post-icon.png" alt=""></div>
+    <h1>{{HEADLINE}}</h1>
+    <p class="subhead">{{SUBHEAD}}</p>
+    <div class="cols">
+      <div class="col col-a">
+        <div class="tag tag-a">{{LABEL_A}}</div>
+        {{DIAGRAM_A}}
+        <div class="col-note">{{NOTE_A}}</div>
+      </div>
+      <div class="col col-b">
+        <div class="tag tag-b">{{LABEL_B}}</div>
+        {{DIAGRAM_B}}
+        <div class="col-note">{{NOTE_B}}</div>
+      </div>
+    </div>
+    <div class="body">
+      <p class="p1">{{PARA1}}</p>
+      <p class="p2">{{PARA2}}</p>
+    </div>
+    <div class="foot">
+      <div class="catch"><b>The catch:</b> {{CATCH}}</div>
+      <div class="takeaway"><b>Takeaway &rarr;</b> {{TAKEAWAY}}</div>
+    </div>
+  </div>
+</div></body></html>

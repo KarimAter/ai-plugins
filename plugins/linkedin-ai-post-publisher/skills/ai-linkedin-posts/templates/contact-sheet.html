@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="_base.css">
+    <style>
+        body {
+            background: #0F0F11;
+            font-family: 'Manrope', sans-serif;
+        }
+
+        .sheet {
+            width: {
+                    {
+                    SHEETWIDTH
+                }
+            }
+
+            px;
+            padding:36px 40px 40px 40px;
+            background:#0F0F11;
+        }
+
+        .title {
+            font-size: 26px;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 6px;
+        }
+
+        .sub {
+            font-size: 16px;
+            font-weight: 500;
+            color: #8A8790;
+            margin-bottom: 24px;
+        }
+
+        .row {
+            display: flex;
+            align-items: flex-start;
+        }
+
+        .slide {
+            margin: 0 24px 0 0;
+        }
+
+        .slide:last-child {
+            margin-right: 0;
+        }
+
+        .slide img {
+            display: block;
+            width: 540px;
+            height: auto;
+            border: 1px solid rgba(255, 255, 255, .14);
+            border-radius: 10px;
+        }
+
+        .cap {
+            margin-top: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+            color: #A5A2AB;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="sheet">
+        <div class="title">{{TITLE}}</div>
+        <div class="sub">{{SUBTITLE}}</div>
+        <div class="row">{{SLIDES}}</div>
+    </div>
+</body>
+
+</html>

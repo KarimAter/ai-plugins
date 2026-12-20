@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "writing-standards",
+  "version": "1.0.0",
+  "description": "Plain English and Markdown writing standards, plus the global Copilot instructions that point to them.",
+  "author": { "name": "Reem" },
+  "license": "MIT"
+}

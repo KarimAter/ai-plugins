@@ -1,0 +1,7 @@
+{
+  "name": "ma2eda-charity",
+  "version": "1.0.0",
+  "description": "Ma2eDa charity tools: premium Arabic poster prompts, the sadaqat donation ledger, and social-case data extraction.",
+  "author": { "name": "Reem" },
+  "license": "MIT"
+}

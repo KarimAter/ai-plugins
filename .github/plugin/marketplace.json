@@ -1,0 +1,29 @@
+{
+  "name": "reem-plugins",
+  "owner": {
+    "name": "Reem"
+  },
+  "metadata": {
+    "description": "Reem's GitHub Copilot CLI plugins"
+  },
+  "plugins": [
+    {
+      "name": "ai-bridge",
+      "description": "Lets Claude Code and GitHub Copilot CLI work together: review a plan or change, discuss for up to 3 rounds, or hand off a task in the background.",
+      "version": "1.0.0",
+      "source": "./plugins/ai-bridge"
+    },
+    {
+      "name": "aiv-learning-material",
+      "description": "Produce AIV learning content: turn a roadmap topic into a reviewed Markdown study document, and turn an approved study document into one LinkedIn post idea told at three lengths (Short, Medium, Long). Story files carry prose only. Hook-enforced draft, roadmap, grounding and replace-never-patch gates.",
+      "version": "1.5.0",
+      "source": "./plugins/aiv-learning-material"
+    },
+    {
+      "name": "writing-standards",
+      "description": "Plain English and Markdown writing standards, plus the global Copilot instructions that point to them.",
+      "version": "1.0.0",
+      "source": "./plugins/writing-standards"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "quran-tafsir",
+  "version": "1.0.0",
+  "description": "Quran page audio clips (Al-Minshawi Mujawwad) and weekly youth tafsir lesson pages.",
+  "author": { "name": "Reem" },
+  "license": "MIT"
+}

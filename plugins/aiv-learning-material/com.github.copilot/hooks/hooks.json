@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "bash \"${PLUGIN_ROOT}/com.github.copilot/hooks/aiv-learning-material/draft_gate.sh\"",
+        "matcher": "create|edit",
+        "timeoutSec": 10
+      },
+      {
+        "type": "command",
+        "bash": "bash \"${PLUGIN_ROOT}/com.github.copilot/hooks/aiv-learning-material/roadmap_gate.sh\"",
+        "matcher": "create|edit",
+        "timeoutSec": 10
+      },
+      {
+        "type": "command",
+        "bash": "bash \"${PLUGIN_ROOT}/com.github.copilot/hooks/aiv-generated-files/no_patch_gate.sh\"",
+        "matcher": "create|edit",
+        "timeoutSec": 10
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "bash": "bash \"${PLUGIN_ROOT}/com.github.copilot/hooks/aiv-learning-material/validate_doc.sh\"",
+        "matcher": "create|edit",
+        "timeoutSec": 10
+      },
+      {
+        "type": "command",
+        "bash": "bash \"${PLUGIN_ROOT}/com.github.copilot/hooks/aiv-linkedin-story-versions/validate_story_versions.sh\"",
+        "matcher": "create|edit",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}

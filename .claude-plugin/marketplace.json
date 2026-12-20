@@ -1,0 +1,44 @@
+{
+  "name": "reem-plugins",
+  "owner": {
+    "name": "Reem"
+  },
+  "plugins": [
+    {
+      "name": "ai-bridge",
+      "source": "./plugins/ai-bridge",
+      "description": "Lets Claude Code and GitHub Copilot CLI work together: review a plan or change, discuss for up to 3 rounds, or hand off a task in the background.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "dev-workflow",
+      "source": "./plugins/dev-workflow",
+      "description": "Plan features as small stories and split stories.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "linkedin-ai-post-publisher",
+      "source": "./plugins/linkedin-ai-post-publisher",
+      "description": "Turn an AIV roadmap topic into a checked learning document and a LinkedIn carousel. Claude and ChatGPT draft the document from authoritative sources and review it together; the same idea is then written at three lengths, reviewed, and built as four carousel designs on one page where Reem picks the design and length. Delivered as a 1080x1350 vector PDF with the story as its caption, scheduled through Typefully or posted through the built-in browser. Plain English throughout.",
+      "version": "0.16.2"
+    },
+    {
+      "name": "ma2eda-ad-posters",
+      "source": "./plugins/ma2eda-ad-posters",
+      "description": "Builds Ma2eDa (المائدة) Instagram ad categories in one fixed poster design (fruit-pattern background, Post 3:4 and Story 9:16) on a shared ad-maker page, plus the files the Next.js app needs.",
+      "version": "0.4.0"
+    },
+    {
+      "name": "ma2eda-charity",
+      "source": "./plugins/ma2eda-charity",
+      "description": "Ma2eDa charity tools: premium Arabic poster prompts, the sadaqat donation ledger, and social-case data extraction.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "quran-tafsir",
+      "source": "./plugins/quran-tafsir",
+      "description": "Quran page audio clips (Al-Minshawi Mujawwad) and weekly youth tafsir lesson pages.",
+      "version": "1.0.0"
+    }
+  ]
+}

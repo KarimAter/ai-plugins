@@ -1,0 +1,8 @@
+{
+  "name": "linkedin-ai-post-publisher",
+  "version": "0.16.2",
+  "description": "Turn an AIV roadmap topic into a checked learning document and a LinkedIn carousel. Claude and ChatGPT draft the document from authoritative sources and review it together; the same idea is then written at three lengths, reviewed, and built as four carousel designs on one page where Reem picks the design and length. Delivered as a 1080x1350 vector PDF with the story as its caption, scheduled through Typefully or posted through the built-in browser. Plain English throughout.",
+  "author": {
+    "name": "Reem"
+  }
+}

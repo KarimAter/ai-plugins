@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="_base.css">
+<style>
+.stack{margin-bottom:18px;}
+.art{margin-bottom:10px;background:rgba(255,255,255,.035);border-radius:12px;padding:14px 18px;}
+.art-bad{border:1px solid rgba(230,0,0,.3);}
+.art-good{border:1px solid rgba(139,61,155,.45);}
+.art-hd{display:flex;align-items:center;margin-bottom:7px;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;}
+.art-bad .art-hd{color:#E60000;} .art-good .art-hd{color:#B65AC8;}
+.art-body{font-family:'JetBrains Mono',monospace;font-size:17px;line-height:1.45;color:#a5a2ab;}
+.art-good .art-body{color:#c9c7cc;}
+.art-body .k{color:#B65AC8;} .art-body .v{color:#fff;}
+.art-hd svg{margin-right:8px;}
+</style></head><body>
+<div class="canvas">
+  <div class="glow-a"></div><div class="glow-b"></div>
+  <div class="inner">
+    <div class="top"><div class="badge">{{TRACK}}</div><img class="icon" src="../assets/ai-post-icon.png" alt=""></div>
+    <h1>{{HEADLINE}}</h1>
+    <p class="subhead">{{SUBHEAD}}</p>
+    <div class="stack">
+      <div class="art art-bad">
+        <div class="art-hd"><svg width="15" height="15" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="#E60000" stroke-width="2"/><line x1="6.6" y1="6.6" x2="13.4" y2="13.4" stroke="#E60000" stroke-width="2.2" stroke-linecap="round"/><line x1="13.4" y1="6.6" x2="6.6" y2="13.4" stroke="#E60000" stroke-width="2.2" stroke-linecap="round"/></svg>{{LABEL_BAD}}</div>
+        <div class="art-body">{{ARTIFACT_BAD}}</div>
+      </div>
+      <div class="art art-good">
+        <div class="art-hd"><svg width="15" height="15" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.5" fill="none" stroke="#B65AC8" stroke-width="2"/><path d="M6,10.2 l2.8,2.8 l5.4,-6" fill="none" stroke="#B65AC8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>{{LABEL_GOOD}}</div>
+        <div class="art-body">{{ARTIFACT_GOOD}}</div>
+      </div>
+    </div>
+    <div class="body">
+      <p class="p1">{{PARA1}}</p>
+      <p class="p2">{{PARA2}}</p>
+    </div>
+    <div class="foot">
+      <div class="catch"><b>The catch:</b> {{CATCH}}</div>
+      <div class="takeaway"><b>Takeaway &rarr;</b> {{TAKEAWAY}}</div>
+    </div>
+  </div>
+</div></body></html>

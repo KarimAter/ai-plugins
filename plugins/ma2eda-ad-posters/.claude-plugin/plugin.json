@@ -1,0 +1,9 @@
+{
+  "name": "ma2eda-ad-posters",
+  "version": "0.4.0",
+  "description": "Builds Ma2eDa (المائدة) Instagram ad categories in one fixed poster design (fruit-pattern background, Post 3:4 and Story 9:16) on a shared ad-maker page, plus the files the Next.js app needs.",
+  "author": {
+    "name": "Reem"
+  },
+  "keywords": ["instagram", "ads", "poster", "ma2eda", "arabic"]
+}

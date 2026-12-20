@@ -1,0 +1,7 @@
+{
+  "name": "ai-bridge",
+  "version": "1.0.0",
+  "description": "Lets Claude Code and GitHub Copilot CLI work together: review a plan or change, discuss for up to 3 rounds, or hand off a task in the background.",
+  "author": { "name": "Reem" },
+  "license": "MIT"
+}

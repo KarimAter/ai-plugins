@@ -1,0 +1,17 @@
+{
+  "description": "ai-bridge plan guardrail: Claude Code cannot leave plan mode until the plan was reviewed or discussed through ai-bridge.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/ai-bridge/hooks/require_bridge_proof.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
