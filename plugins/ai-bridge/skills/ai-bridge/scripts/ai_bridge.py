@@ -25,8 +25,6 @@ import argparse
 import collections
 import contextlib
 import datetime as dt
-import errno
-import fcntl
 import hashlib
 import json
 import math
@@ -34,13 +32,16 @@ import os
 import re
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
 import uuid
+
+import bridge_platform as platform_layer
+from bridge_platform import (BridgeError, bare_record, group_members, inside, kill_child, kill_group, proc_identity,
+                             same_process, tool_record, unusable_reason, unverified)
 
 VERSION = "2.0.0"
 BRIDGE = os.path.realpath(os.path.expanduser(os.environ.get("AI_BRIDGE_HOME", "~/.ai-bridge")))
@@ -54,9 +55,6 @@ CLOSER_WORDS = frozenset(("done", "ok", "okay", "thanks", "thank you", "complete
                           "finished", "all done"))
 # Event types that mean the Copilot run itself failed. Other types that merely contain "error" do not.
 COPILOT_ERROR_EVENTS = ("error", "session.error")
-# Fixed folders searched for the tools when PATH does not hold them. AI_BRIDGE_TOOL_DIRS (os.pathsep
-# separated) replaces this list. Tests use it; so can a power user.
-TOOL_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"]
 COPILOT_READ_TOOLS = ["view", "grep", "glob"]
 CLAUDE_READ_TOOLS = "Read,Grep,Glob"
 CLAUDE_DELEGATE_TOOLS = "Read,Edit,Write,Grep,Glob,Bash"
@@ -112,13 +110,6 @@ RESULT_CODES = {
 }
 
 
-class BridgeError(Exception):
-    def __init__(self, code, label, message):
-        super().__init__(message)
-        self.code = code
-        self.label = label
-
-
 # ---------------------------------------------------------------- paths and files
 
 def now_iso():
@@ -128,45 +119,45 @@ def now_iso():
 def safe_dir(path):
     """Create path inside BRIDGE with mode 700, refusing symlinks and escapes."""
     path = os.path.abspath(path)
-    if path != BRIDGE and not path.startswith(BRIDGE + os.sep):
+    if not inside(path, BRIDGE):
         raise BridgeError(2, "BAD_PATH", f"path escapes the bridge folder: {path}")
     current = BRIDGE
     parts = [] if path == BRIDGE else os.path.relpath(path, BRIDGE).split(os.sep)
     for part in [None] + parts:
         if part is not None:
             current = os.path.join(current, part)
-        if os.path.islink(current):
+        if platform_layer.is_link(current):
             raise BridgeError(2, "BAD_PATH", f"symlink refused inside the bridge folder: {current}")
         try:
             os.mkdir(current, 0o700)
         except FileExistsError:
             # Another call may have just made it; it must still be a real folder.
-            if os.path.islink(current) or not os.path.isdir(current):
+            if platform_layer.is_link(current) or not os.path.isdir(current):
                 raise BridgeError(2, "BAD_PATH", f"not a plain folder inside the bridge folder: {current}")
-        os.chmod(current, 0o700)
+        platform_layer.make_private(current, 0o700)
     return path
 
 
 def write_text(path, text):
     tmp = f"{path}.tmp-{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
-    os.replace(tmp, path)
+    platform_layer.replace(tmp, path)
 
 
 def write_private(path, text):
     """Write text to path with mode 0600. The file is complete and closed when this returns."""
     tmp = f"{path}.tmp-{os.getpid()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    platform_layer.make_private(tmp, 0o600)
+    platform_layer.replace(tmp, path)
 
 
 def read_json(path, default=None):
     try:
-        with open(path, encoding="utf-8") as fh:
+        with platform_layer.open_shared(path, encoding="utf-8") as fh:
             return json.load(fh)
     except FileNotFoundError:
         return default
@@ -200,19 +191,15 @@ class FileLock:
         self.fh = open(self.path, "a")
         deadline = time.monotonic() + self.wait_seconds
         while True:
-            try:
-                fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if platform_layer.try_lock(self.fh):
                 return self
-            except OSError as exc:
-                if exc.errno not in (errno.EAGAIN, errno.EACCES):
-                    raise
-                if time.monotonic() >= deadline:
-                    self.fh.close()
-                    raise BridgeError(13, self.busy_label, f"another call holds {self.path}")
-                time.sleep(0.5)
+            if time.monotonic() >= deadline:
+                self.fh.close()
+                raise BridgeError(13, self.busy_label, f"another call holds {self.path}")
+            time.sleep(0.5)
 
     def __exit__(self, *exc):
-        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        platform_layer.unlock(self.fh)
         self.fh.close()
 
 
@@ -353,7 +340,7 @@ def append_budget(row):
                 lead = "\n"
     except FileNotFoundError:
         pass
-    with open(path, "a", encoding="utf-8") as fh:
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
         fh.write(lead + json.dumps(row) + "\n")
 
 
@@ -459,50 +446,8 @@ def budget_line():
 
 # ---------------------------------------------------------------- finding the tools
 
-def unusable_reason(path):
-    """Return why path is not a safe tool file, or None. Safe: a regular executable file owned by you
-    or root that no group or world can write."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return "the file does not exist"
-    if not stat.S_ISREG(st.st_mode):
-        return "it is not a regular file"
-    if not os.access(path, os.X_OK):
-        return "it is not executable"
-    if st.st_uid not in (os.getuid(), 0):
-        return "it is owned by another user"
-    if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        return "a group or others can write to it"
-    return None
-
-
 def usable_tool(path):
     return unusable_reason(path) is None
-
-
-def version_key(name):
-    return tuple(int(n) for n in re.findall(r"\d+", name))
-
-
-def tool_candidates(name):
-    """Yield (path, found_by_which) in the order the tool is looked for."""
-    found = shutil.which(name)
-    if found:
-        yield found, True
-    home = os.path.expanduser("~")
-    nvm = os.path.join(home, ".nvm", "versions", "node")
-    try:
-        versions = sorted(os.listdir(nvm), key=version_key, reverse=True)
-    except OSError:
-        versions = []
-    for v in versions:
-        yield os.path.join(nvm, v, "bin", name), False
-    dirs = os.environ.get("AI_BRIDGE_TOOL_DIRS")
-    for d in (dirs.split(os.pathsep) if dirs is not None else TOOL_DIRS):
-        if d:
-            yield os.path.join(d, name), False
-    yield os.path.join(home, ".local", "bin", name), False
 
 
 _TOOL_PATHS = {}
@@ -523,7 +468,7 @@ def resolve_tool(name):
         print(f"ai-bridge: using {path}", file=sys.stderr)
         _TOOL_PATHS[name] = path
         return path
-    for path, by_which in tool_candidates(name):
+    for path, by_which in platform_layer.tool_candidates(name):
         path = os.path.abspath(path)
         if usable_tool(path):
             if not by_which:
@@ -532,7 +477,8 @@ def resolve_tool(name):
             return path
     raise BridgeError(2, "MISSING_TOOL", f"'{name}' was not found on PATH or in the usual folders, or its file is "
                       "not a safe executable (it must be yours or root's, and not writable by a group or others). "
-                      "Install it and sign in first, or set AI_BRIDGE_" + name.upper() + ".")
+                      "Install it and sign in first, or set AI_BRIDGE_" + name.upper() + "."
+                      + platform_layer.missing_tool_hint(name))
 
 
 # ---------------------------------------------------------------- Copilot delegate sandbox
@@ -556,7 +502,7 @@ def copilot_policy(root):
 def make_copilot_home(root):
     """A private per-run COPILOT_HOME holding only this run's sandbox policy. Sign-in comes from the keychain."""
     home = os.path.realpath(os.path.expanduser("~"))
-    if root in (home, "/") or home.startswith(root + os.sep):
+    if platform_layer.holds_home(root, home):
         raise BridgeError(15, "UNSAFE_POLICY", "delegate needs a project folder, not your home folder or a parent of it")
     path = safe_dir(os.path.join(safe_dir(os.path.join(BRIDGE, "copilot-homes")), uuid.uuid4().hex))
     expected = {"sandbox": copilot_policy(root)}
@@ -572,8 +518,14 @@ def make_copilot_home(root):
     return path
 
 
+def tool_start(name):
+    """The start of the command line for copilot or claude."""
+    return platform_layer.tool_command(resolve_tool(name))
+
+
 def copilot_version():
-    proc = subprocess.run([resolve_tool("copilot"), "--version"], capture_output=True, text=True)
+    proc = subprocess.run(tool_start("copilot") + ["--version"], capture_output=True, encoding="utf-8",
+                          errors="replace")
     return (proc.stdout.strip().splitlines() or ["unknown"])[0]
 
 
@@ -601,9 +553,9 @@ def check_copilot_tools(root, args):
             out, err = os.path.join(tmp, "out.json"), os.path.join(tmp, "err.log")
             probe_prompt = os.path.join(tmp, "prompt.md")
             write_private(probe_prompt, "Reply OK only. Use no tools.")
-            cmd = [resolve_tool("copilot"), "-s", "--output-format", "json", "--sandbox",
-                   "--allow-all-tools", "--available-tools", *COPILOT_DELEGATE_TOOLS,
-                   "--max-ai-credits", str(cap)]
+            cmd = tool_start("copilot") + ["-s", "--output-format", "json", "--sandbox",
+                                           "--allow-all-tools", "--available-tools", *COPILOT_DELEGATE_TOOLS,
+                                           "--max-ai-credits", str(cap)]
             timing = {}
             code, ended_by = run_tool(cmd, root, out, err, 180, on_start=lambda rec: launched.__setitem__(0, True),
                                       env_extra={"COPILOT_HOME": chome}, stdin_path=probe_prompt, timing=timing)
@@ -636,7 +588,7 @@ def check_copilot_tools(root, args):
 def git(args, cwd, check=True, binary=False):
     # A tracked file may hold bytes that are not UTF-8: replace them rather than crash.
     text = {} if binary else {"encoding": "utf-8", "errors": "replace"}
-    proc = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, **text)
+    proc = subprocess.run(platform_layer.git_command() + args, cwd=cwd, capture_output=True, **text)
     if check and proc.returncode != 0:
         err = proc.stderr if not binary else proc.stderr.decode(errors="replace")
         raise BridgeError(1, "GIT_FAILED", f"git {' '.join(args)}: {err.strip()}")
@@ -696,6 +648,9 @@ def review_evidence(root, base):
         ("git status", git(["status", "--short"], root).stdout or "(clean)\n"),
     ]
     for rel in untracked_files(root):
+        if platform_layer.through_link(root, rel):
+            parts.append((f"untracked file {rel}", "(behind a folder link, contents not included)\n"))
+            continue
         try:
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 parts.append((f"untracked file {rel}", fh.read()))
@@ -715,7 +670,7 @@ def make_isolated_copy(root):
         git(["worktree", "add", "--detach", copy, "HEAD"], root)
         diff = git(["diff", "--binary", "HEAD"], root, binary=True).stdout
         if diff:
-            proc = subprocess.run(["git", "-C", copy, "apply", "--whitespace=nowarn"], input=diff,
+            proc = subprocess.run(platform_layer.git_command() + ["-C", copy, "apply", "--whitespace=nowarn"], input=diff,
                                   capture_output=True)
             if proc.returncode != 0:
                 raise BridgeError(1, "ISOLATE_FAILED", proc.stderr.decode(errors="replace").strip())
@@ -724,9 +679,9 @@ def make_isolated_copy(root):
         fix_tracked_symlinks(copy, real_root, real_copy)
         for rel in untracked_files(root):
             src = os.path.join(root, rel)
-            if os.path.islink(src):
+            if os.path.islink(src) or platform_layer.through_link(root, rel):
                 target = os.path.realpath(src)
-                if target != real_root and not target.startswith(real_root + os.sep):
+                if not inside(target, real_root):
                     raise BridgeError(2, "ISOLATE_SYMLINK",
                                       f"untracked symlink {rel} points outside the repo; "
                                       "move or remove it, or run without --isolate")
@@ -740,10 +695,6 @@ def make_isolated_copy(root):
         remove_isolated_copy(root, tmp)
         raise
     return tmp, copy
-
-
-def inside(path, base):
-    return path == base or path.startswith(base + os.sep)
 
 
 def isolated_link_target(target, src, real_root, real_copy, dest):
@@ -787,134 +738,6 @@ def remove_isolated_copy(root, tmp):
 
 # ---------------------------------------------------------------- processes
 
-def ps_run(args):
-    """Run ps with the C locale, so dates are always English. Only the child gets the setting."""
-    env = dict(os.environ, LC_ALL="C", LANG="C")
-    return subprocess.run(["ps"] + args, capture_output=True, encoding="utf-8", errors="replace", env=env)
-
-
-def proc_identity(pid):
-    """Return (start_time, command) for a live pid, or None if ps can't tell us."""
-    try:
-        start = ps_run(["-o", "lstart=", "-p", str(pid)])
-        comm = ps_run(["-o", "comm=", "-p", str(pid)])
-    except OSError:
-        return None
-    start_text, comm_text = start.stdout.strip(), comm.stdout.strip()
-    if start.returncode != 0 or comm.returncode != 0 or not start_text or not comm_text:
-        return None
-    return start_text, comm_text
-
-
-def pid_alive(pid):
-    """True if ps lists the pid. Sends no signal."""
-    try:
-        proc = ps_run(["-o", "pid=", "-p", str(pid)])
-    except OSError:
-        return False
-    return proc.returncode == 0 and bool(proc.stdout.strip())
-
-
-def same_process(record):
-    if not record or not record.get("pid"):
-        return False
-    ident = proc_identity(record["pid"])
-    return ident is not None and ident[0] == record.get("start") and ident[1] == record.get("comm")
-
-
-def parse_lstart(value):
-    """Parse a ps start time such as "Tue Oct 27 17:54:27 2026". Return None if it can't be read."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return dt.datetime.strptime(" ".join(value.split()), "%a %b %d %H:%M:%S %Y")
-    except ValueError:
-        return None
-
-
-def identity_known(record):
-    """True if the record holds a start time we can read. Without one we can't prove which process it is."""
-    return bool(record) and parse_lstart(record.get("start")) is not None
-
-
-def unverified(record):
-    """True if the recorded process is alive but its identity is unknown."""
-    return bool(record) and bool(record.get("pid")) and not identity_known(record) and pid_alive(record["pid"])
-
-
-def group_members(record):
-    """Live processes in the recorded tool group that started no earlier than the tool.
-
-    With an unknown identity this returns nothing, so no caller can act on the group.
-    """
-    if not record or not record.get("pgid") or not identity_known(record):
-        return []
-    started = parse_lstart(record["start"])
-    proc = ps_run(["-A", "-o", "pid=,pgid=,stat=,lstart="])
-    members = []
-    for line in proc.stdout.splitlines():
-        fields = line.split(None, 3)
-        if len(fields) == 4 and fields[1] == str(record["pgid"]) and not fields[2].startswith("Z"):
-            when = parse_lstart(fields[3])
-            if when is not None and when >= started:
-                try:
-                    members.append(int(fields[0]))
-                except ValueError:
-                    continue
-    return members
-
-
-def kill_group(record, grace):
-    """SIGTERM then SIGKILL the verified group. Return True once no member is left."""
-    if not group_members(record):
-        return True
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 15)):
-        try:
-            os.killpg(record["pgid"], sig)
-        except ProcessLookupError:
-            return True
-        except PermissionError:
-            # macOS refuses killpg when one member can't be signalled; signal the rest one by one.
-            for pid in group_members(record):
-                try:
-                    os.kill(pid, sig)
-                except (ProcessLookupError, PermissionError):
-                    pass
-        deadline = time.monotonic() + wait
-        while time.monotonic() < deadline:
-            if not group_members(record):
-                return True
-            time.sleep(0.5)
-    return not group_members(record)
-
-
-def kill_child(proc, grace):
-    """SIGTERM then SIGKILL a child we started and have not reaped yet.
-
-    The Popen handle proves the identity, so no start-time check is needed. The child leads its own
-    group, so its group id is its pid and that id can't be reused while the child is unreaped.
-    """
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 15)):
-        try:
-            os.killpg(proc.pid, sig)
-        except (ProcessLookupError, PermissionError):
-            try:
-                proc.send_signal(sig)
-            except (ProcessLookupError, PermissionError):
-                pass
-        try:
-            proc.wait(timeout=wait)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-
-
-def tool_record(proc):
-    ident = proc_identity(proc.pid)
-    start, comm = ident if ident else (None, None)
-    return {"pid": proc.pid, "pgid": proc.pid, "start": start, "comm": comm}
-
-
 def run_tool(cmd, cwd, out_path, err_path, timeout, on_start=None, stop_marker=None, env_extra=None,
              stdin_path=None, timing=None):
     """Run cmd in its own process group. Return (exit_code, ended_by) with ended_by in ok|timeout|stop.
@@ -937,16 +760,16 @@ def run_tool(cmd, cwd, out_path, err_path, timeout, on_start=None, stop_marker=N
             except OSError as exc:
                 raise BridgeError(2, "BAD_PROMPT_FILE", f"could not read the prompt file '{stdin_path}': {exc}")
         try:
-            proc = subprocess.Popen(cmd, cwd=cwd, stdin=stdin_fh if stdin_fh else subprocess.DEVNULL,
-                                    stdout=out, stderr=err, env=env, start_new_session=True)
-        except FileNotFoundError as exc:
+            proc = platform_layer.spawn(cmd, cwd=cwd, stdin=stdin_fh if stdin_fh else subprocess.DEVNULL,
+                                        stdout=out, stderr=err, env=env)
+        except platform_layer.MISSING_CWD_ERRORS:
             if not os.path.isdir(cwd):
                 raise BridgeError(2, "MISSING_FOLDER", f"the working folder '{cwd}' does not exist.")
             raise BridgeError(2, "MISSING_TOOL", f"could not start '{cmd[0]}'. Install it and sign in first.")
         except OSError as exc:
             raise BridgeError(2, "LAUNCH_FAILED", f"could not start '{cmd[0]}': {exc}")
     began = time.monotonic()
-    record = {"pid": proc.pid, "pgid": proc.pid, "start": None, "comm": None}
+    record = bare_record(proc)
     try:
         record = tool_record(proc)
         if on_start:
@@ -1028,13 +851,14 @@ def check_add_dir(raw):
 
     if not os.path.isdir(path):
         refuse("it does not exist or is not a folder")
-    if _same(path, os.sep):
-        refuse("it is the root folder")
+    whole_disk = platform_layer.refused_root(path)
+    if whole_disk:
+        refuse(whole_disk)
     home = os.path.realpath(os.path.expanduser("~"))
     if _same(path, home):
         refuse("it is your home folder")
     ancestors = list(_chain(path))
-    for item in SECRET_PATHS + PROTECTED_HOME_DIRS + [BRIDGE]:
+    for item in SECRET_PATHS + PROTECTED_HOME_DIRS + platform_layer.EXTRA_PROTECTED + [BRIDGE]:
         folder = os.path.realpath(os.path.expanduser(item))
         if os.path.exists(folder):
             if any(_same(up, folder) for up in ancestors):
@@ -1056,7 +880,7 @@ def check_add_dir(raw):
 def build_command(target, mode, session, args, copilot_cap=None):
     """Build the command. The prompt is never on it; run_tool feeds the saved prompt file on stdin."""
     if target == "copilot":
-        cmd = [resolve_tool("copilot"), "-s", "--output-format", "json", "--max-ai-credits", str(copilot_cap)]
+        cmd = tool_start("copilot") + ["-s", "--output-format", "json", "--max-ai-credits", str(copilot_cap)]
         if args.copilot_model:
             cmd += ["--model", args.copilot_model]
         if session:
@@ -1070,7 +894,7 @@ def build_command(target, mode, session, args, copilot_cap=None):
         else:
             cmd += ["--available-tools"] + COPILOT_READ_TOOLS
         return cmd
-    cmd = [resolve_tool("claude"), "-p", "--output-format", "json", "--max-budget-usd", str(args.max_budget_usd)]
+    cmd = tool_start("claude") + ["-p", "--output-format", "json", "--max-budget-usd", str(args.max_budget_usd)]
     if args.claude_model:
         cmd += ["--model", args.claude_model]
     if session:
@@ -1086,6 +910,7 @@ def build_command(target, mode, session, args, copilot_cap=None):
                 "--allowedTools", CLAUDE_DELEGATE_TOOLS, "--disallowedTools", "WebFetch,WebSearch"]
     else:
         cmd += ["--permission-mode", "plan", "--allowedTools", CLAUDE_READ_TOOLS]
+        cmd += platform_layer.READ_ONLY_CLAUDE_FLAGS
     if mode == "review":
         cmd += ["--json-schema", json.dumps(REVIEW_SCHEMA)]
     return cmd
@@ -1305,7 +1130,7 @@ def move_attempt_to_failed(topic_dir, attempt, name):
         except FileExistsError:
             n += 1
     for item in os.listdir(attempt):
-        os.replace(os.path.join(attempt, item), os.path.join(dest, item))
+        platform_layer.replace(os.path.join(attempt, item), os.path.join(dest, item))
     try:
         os.rmdir(attempt)
     except OSError:
@@ -1332,6 +1157,8 @@ class Topic:
     def __init__(self, root, name):
         if not TOPIC_RE.match(name):
             raise BridgeError(2, "BAD_TOPIC", "topic must match ^[a-z0-9][a-z0-9-]{0,63}$")
+        if platform_layer.reserved_name(name):
+            raise BridgeError(2, "BAD_TOPIC", f"{name} is a reserved name on this system; use another topic")
         safe_dir(BRIDGE)
         self.dir = safe_dir(os.path.join(BRIDGE, project_key(root), name))
         self.state_path = os.path.join(self.dir, "topic.json")
@@ -1396,7 +1223,7 @@ class Topic:
         return result
 
     def ledger(self, row):
-        with open(os.path.join(self.dir, "ledger.jsonl"), "a", encoding="utf-8") as fh:
+        with open(os.path.join(self.dir, "ledger.jsonl"), "a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row) + "\n")
 
     def totals(self):
@@ -1707,7 +1534,7 @@ def job_dir(job_id):
     if not JOB_RE.match(job_id):
         raise BridgeError(2, "BAD_JOB", f"not a job ID: {job_id}")
     path = os.path.join(BRIDGE, "jobs", job_id)
-    if not os.path.isdir(path) or os.path.islink(path):
+    if not os.path.isdir(path) or platform_layer.is_link(path):
         raise BridgeError(2, "BAD_JOB", f"no such job: {job_id}")
     return path
 
@@ -1740,10 +1567,7 @@ def log_job_end(path, job_id, final):
 def fail_start(job_id, path, runner, log_path):
     """The runner never recorded itself. End it, stop any tool it started, mark the job failed, and raise."""
     if runner.poll() is None:
-        try:
-            os.killpg(runner.pid, signal.SIGKILL)  # our own child, not yet reaped
-        except OSError:
-            pass
+        platform_layer.kill_runner(runner)
     runner.wait()
     final = {"state": "failed", "label": "JOB_NOT_STARTED", "finished": now_iso(),
              "errors": [f"the runner never recorded itself; see {log_path}"]}
@@ -1763,6 +1587,7 @@ def fail_start(job_id, path, runner, log_path):
 
 
 def start_delegate(args, root):
+    platform_layer.check_background()
     safe_dir(BRIDGE)
     job_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
     path = safe_dir(os.path.join(BRIDGE, "jobs", job_id))
@@ -1777,10 +1602,9 @@ def start_delegate(args, root):
     log_outcome(root, "delegate", args.topic, args.to, "started", job_id=job_id, required=True)
     log_path = os.path.join(path, "runner.log")
     with open(log_path, "ab") as log:  # the child keeps its own copy; the parent closes this one
-        runner = subprocess.Popen([sys.executable, os.path.abspath(__file__), "_run-job",
-                                   "--from", args.caller or default_caller(args.to), job_id], cwd=root,
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                  stderr=log, start_new_session=True)
+        runner = platform_layer.spawn_runner([sys.executable, os.path.abspath(__file__), "_run-job",
+                                              "--from", args.caller or default_caller(args.to), job_id], cwd=root,
+                                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
     deadline = time.monotonic() + START_WAIT_SECONDS
     while True:
         if (read_json(os.path.join(path, "job.json")) or {}).get("runner"):
@@ -1809,6 +1633,7 @@ def check_delegate_options(to, opts, job_timeout):
     """Check the safety-relevant delegate options. main uses it, and run_job uses it again on what job.json holds."""
     if to not in ("copilot", "claude"):
         raise BridgeError(2, "BAD_OPTION", f"unknown target: {to!r}")
+    platform_layer.check_delegate(to)
     domains = opts.get("allow_domain")
     if domains is not None and (not isinstance(domains, list) or not all(isinstance(d, str) for d in domains)):
         raise BridgeError(2, "BAD_OPTION", "allow_domain must be a list of host names")
@@ -1934,8 +1759,7 @@ def cmd_stop(job_id, final=None, quiet=False):
         if unverified(tool):
             # Never signal a process we can't prove is ours. Leave everything as it is.
             say(f"{job_id}: STOP_REFUSED, can't prove process {tool['pid']} is the tool, so nothing was signalled. "
-                f"If you are sure it is yours, end it by hand: kill {tool['pid']} (or kill -- -{tool.get('pgid') or tool['pid']} "
-                f"for its group)", True)
+                f"If you are sure it is yours, end it by hand: {platform_layer.kill_hint(tool)}", True)
             return RESULT_CODES["unverified"]
         write_text(os.path.join(path, "stop-requested"), now_iso() + "\n")
     if tool and not kill_group(tool, 10):
@@ -2019,7 +1843,7 @@ def _append_outcome(root, row):
     path = outcomes_path(root)
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
     with os.fdopen(fd, "r+b") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        platform_layer.lock(fh)
         try:
             size = os.fstat(fh.fileno()).st_size
             lead = b""
@@ -2030,7 +1854,7 @@ def _append_outcome(root, row):
             fh.write(lead + (json.dumps(row) + "\n").encode("utf-8"))
             fh.flush()
         finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
+            platform_layer.unlock(fh)
 
 
 def log_outcome(root, command, topic, target, result, verdict=None, job_id=None, file_hashes=(), required=False):
@@ -2144,7 +1968,7 @@ def proof_jobs(job_ids, rows=(), digest=None, by=None):
     rows = list(rows)
     for job_id in job_ids:
         path = os.path.join(BRIDGE, "jobs", job_id)
-        if not JOB_RE.match(job_id) or not os.path.isdir(path) or os.path.islink(path):
+        if not JOB_RE.match(job_id) or not os.path.isdir(path) or platform_layer.is_link(path):
             state, final = "missing", None
         else:
             state, final = job_status(path)
@@ -2315,7 +2139,8 @@ def on_signal(signum, frame):
 
 def main(argv=None):
     os.umask(0o077)
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    platform_layer.setup_stdio()
+    for sig in platform_layer.STOP_SIGNALS:
         signal.signal(sig, on_signal)
     p = parser()
     args = p.parse_args(argv)
@@ -2348,6 +2173,8 @@ def main(argv=None):
                 raise BridgeError(2, "NOT_SUPPORTED", "delegate does not accept --add-dir: the sandbox "
                                   "stays as it is. Use review or discuss to show another folder.")
             args.add_dir = [check_add_dir(d) for d in args.add_dir]
+        if args.command == "delegate":
+            platform_layer.check_delegate(args.to)
         check_target(args.to)
         root, in_git = project_root(os.getcwd())
         if args.command == "delegate":

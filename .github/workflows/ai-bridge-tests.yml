@@ -1,0 +1,24 @@
+name: ai-bridge tests
+
+on:
+  pull_request:
+    paths: ["plugins/ai-bridge/**", ".github/workflows/ai-bridge-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-24.04, windows-latest]  # newer Ubuntu images have no Python 3.9
+        python: ["3.9", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -v -s plugins/ai-bridge/tests

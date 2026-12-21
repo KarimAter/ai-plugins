@@ -1,0 +1,3 @@
+# Keep LF, so the scripts also run after a Windows checkout with autocrlf.
+*.sh text eol=lf
+*.py text eol=lf
