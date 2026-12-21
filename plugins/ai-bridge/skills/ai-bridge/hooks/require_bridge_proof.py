@@ -38,7 +38,6 @@ import datetime as dt
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 
@@ -51,6 +50,42 @@ JOB_STARTED_RE = re.compile(r"job started: (\d{8}-\d{6}-[0-9a-f]{8})\b")
 TYPED_RE = re.compile(r"<command-name>\s*/ai-bridge\s*</command-name>")
 PLAN_TOOLS = ("Write", "Edit", "MultiEdit")
 REVIEWERS = ("claude", "copilot")
+
+
+class NoPlatformLayer:
+    """Stands in when bridge_platform.py can't be loaded. It only lets the hook see bridge use. `proof` needs
+    the same file, so once use is known the check can't run and the plan is denied."""
+    SHELL_TOOLS = ("Bash", "PowerShell")
+
+    @staticmethod
+    def setup_stdio():
+        pass
+
+    @staticmethod
+    def inside(path, base):
+        return path == base or path.startswith(base + os.sep)
+
+    @staticmethod
+    def creation_time(st):
+        return st.st_mtime
+
+    @staticmethod
+    def script_command(cwd, script, rest):
+        return f"python3 {script} {rest(str)}"
+
+
+def load_platform_layer():
+    """Load the module that holds what differs between operating systems, from the scripts folder."""
+    try:
+        sys.path.insert(0, os.path.dirname(SCRIPT))
+        import bridge_platform
+        return bridge_platform
+    except Exception as exc:
+        warn(f"cannot load bridge_platform.py ({type(exc).__name__}: {exc})")
+        return NoPlatformLayer
+
+
+platform_layer = NoPlatformLayer  # main() replaces it
 
 
 class CheckFailed(Exception):
@@ -117,7 +152,7 @@ def is_bridge_call(name, tool_input):
     if name == "Skill":
         skill = tool_input.get("skill")
         return isinstance(skill, str) and (skill == "ai-bridge" or skill.endswith(":ai-bridge"))
-    if name == "Bash":
+    if name in platform_layer.SHELL_TOOLS:
         command = tool_input.get("command")
         return isinstance(command, str) and bool(BASH_RE.search(command))
     return False
@@ -167,13 +202,13 @@ def read_transcript(path, plans_dir):
                     continue
                 if is_bridge_call(name, tool_input):
                     found["used"] = True
-                    match = BASH_RE.search(tool_input.get("command") or "") if name == "Bash" else None
+                    match = BASH_RE.search(tool_input.get("command") or "") if name != "Skill" else None
                     if match and match.group(1) == "delegate" and isinstance(block.get("id"), str):
                         delegate_calls.add(block["id"])
                 target = tool_input.get("file_path")
                 if name in PLAN_TOOLS and isinstance(target, str):
                     real = os.path.realpath(os.path.expanduser(target))
-                    if real.startswith(plans_dir + os.sep):
+                    if real != plans_dir and platform_layer.inside(real, plans_dir):
                         found["plan_file"] = real
     if parsed == 0:
         raise OSError("no line of the transcript could be parsed")
@@ -183,7 +218,7 @@ def read_transcript(path, plans_dir):
 def birth_time(path):
     """The transcript file's creation time as UTC whole seconds, or None if stat fails.
 
-    macOS (the target) has st_birthtime. Elsewhere this falls back to st_mtime, the last modification
+    macOS and Windows have it. Elsewhere this falls back to st_mtime, the last modification
     time, which is later than the creation time and so can narrow the window (log lines between the
     session start and the last write would not count as use).
     """
@@ -191,8 +226,7 @@ def birth_time(path):
         st = os.stat(path)
     except (OSError, TypeError, ValueError):
         return None
-    when = getattr(st, "st_birthtime", None) or st.st_mtime
-    return dt.datetime.fromtimestamp(when, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.datetime.fromtimestamp(platform_layer.creation_time(st), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def log_since(cwd, first_time):
@@ -253,12 +287,13 @@ def reviewer_name(by):
 def how_to_fix(where, cwd=None, by=None):
     """The fix text. The command starts with `cd <project folder> &&`, so the review is logged for the
     project this hook checks, whatever folder the shell is in."""
-    plan = shlex.quote(where) if where and where != "the plan text" else "<plan file>"
-    cd = f"cd {shlex.quote(cwd)} && " if cwd else ""
-    rest = f"--topic <topic> --file {plan} --prompt \"<instructions>\""
-    copilot = f"{cd}python3 {shlex.quote(SCRIPT)} review --to copilot {rest}"
-    claude = (f"{cd}python3 {shlex.quote(SCRIPT)} review --to claude --claude-model <a model different from the "
-              f"one that wrote the plan> {rest}")
+    def review(target):
+        def rest(quote):
+            plan = quote(where) if where and where != "the plan text" else "<plan file>"
+            return f"review --to {target} --topic <topic> --file {plan} --prompt \"<instructions>\""
+        return platform_layer.script_command(cwd, SCRIPT, rest)
+    copilot = review("copilot")
+    claude = review("claude --claude-model <a model different from the one that wrote the plan>")
     command = {"copilot": copilot, "claude": claude}.get(by, f"{copilot}, or {claude}")
     return (f"What to do: send the plan file unchanged for review: {command}. "
             f"Fix the plan until the latest review by {reviewer_name(by)} is APPROVE, then call ExitPlanMode again. A delegate job that is still running must be stopped or finish first; a job that ended without finishing is cleared by a review of the plan made after it ended. Show the user "
@@ -364,8 +399,11 @@ def decide(data, state):
 
 
 def main():
+    global platform_layer
     state = {"used": False}
+    platform_layer = load_platform_layer()
     try:
+        platform_layer.setup_stdio()
         try:
             data = json.loads(sys.stdin.read())
         except ValueError as exc:

@@ -12,6 +12,7 @@ You ask in plain words in the chat you already use. The skill runs the other too
 
 - [How it works](#how-it-works)
 - [Set-up](#set-up)
+- [Windows](#windows)
 - [Use cases](#use-cases)
 - [Reading the result](#reading-the-result)
 - [Safety](#safety)
@@ -20,6 +21,8 @@ You ask in plain words in the chat you already use. The skill runs the other too
 - [Where things are saved](#where-things-are-saved)
 - [Running the script yourself](#running-the-script-yourself)
 - [Troubleshooting](#troubleshooting)
+- [Tests](#tests)
+- [Changes](#changes)
 
 ## How it works
 
@@ -83,6 +86,44 @@ The script looks for `copilot` and `claude` on `PATH`, then in `~/.nvm`, `/opt/h
 - `AI_BRIDGE_TOOL_DIRS` (folders split by `:`) replaces the fixed folder list. Power users and tests use it.
 
 In Copilot Chat in VS Code, run **Developer: Reload Window** once, switch the chat to **Agent** mode, and type `/ai-bridge`.
+
+## Windows
+
+ai-bridge works on native Windows (PowerShell or Git Bash) and in WSL2. WSL2 behaves like Linux. This section is about native Windows.
+
+**You need** Python 3.9 or newer for Windows, Git for Windows, and the tools you want to use. The `python3` that comes with Windows is only a link to the Microsoft Store and doesn't count. The plan guardrail runs through Git Bash, so it needs Git for Windows.
+
+| Feature | Native Windows |
+| --- | --- |
+| Review, discuss, `proof`, plan guardrail | Work |
+| Delegate | **Refused** (`UNSAFE_POLICY`). Use WSL2 |
+
+**Why delegate is refused.** A delegated task may run commands, so it must run in an operating system sandbox. Claude Code's sandbox isn't active on native Windows. Copilot can turn its own sandbox off on a Windows version it doesn't support, and then runs commands without protection. There is no option to run a task unprotected.
+
+**Running the script yourself.** The launcher finds a real Python: on `PATH`, then in the usual python.org, Anaconda and Miniconda folders. Set `AI_BRIDGE_PYTHON` to a `python.exe` to choose one.
+
+```bash
+# Git Bash
+A="<plugin folder>/skills/ai-bridge"
+sh "$A/hooks/run_python.sh" "$A/scripts/ai_bridge.py" review --to claude --topic plan-check --file docs/plan.md
+```
+
+```powershell
+# PowerShell
+& "<path of python.exe>" "<plugin folder>\skills\ai-bridge\scripts\ai_bridge.py" review --to claude --topic plan-check --file docs\plan.md
+```
+
+Windows PowerShell 5.1 drops double quotes inside an argument. Put such a prompt in a file and use `--file`.
+
+**Finding the tools.** The script looks on `PATH`, then in `%APPDATA%\npm`, the nvm and Node.js folders, the WinGet links folder, `%LOCALAPPDATA%\GitHubCopilotCLI` and `~\.local\bin`. It never looks in the current folder, so a repo can't slip in its own `copilot.exe`. It accepts an `.exe`, or the `.cmd` of an npm install, which it starts through `node.exe` and never through `cmd.exe`. The file and its folder must belong to you or the system, and no other account may be able to change them. The `copilot` that VS Code adds to `PATH` only offers to install Copilot CLI, so it is skipped. `AI_BRIDGE_TOOL_DIRS` is split by `;`.
+
+**What is different from macOS**
+
+- The bridge folder is made private with Windows permissions: only you, SYSTEM and Administrators can open it.
+- `--add-dir` also refuses everything under `~\AppData`, which includes the temp folder.
+- A tool runs in a Windows Job Object, a group that Windows can end as a whole. If the bridge itself is killed, for example by a Bash timeout, Windows ends the tool too. The bridge then has no chance to log `INTERRUPTED`; the message stays unanswered and its budget reservation counts in full.
+- Topic names that Windows reserves (`con`, `nul`, `com1` and so on) are refused.
+- Ctrl-Break gives exit code 149. There is no SIGHUP.
 
 ## Use cases
 
@@ -220,7 +261,7 @@ Background jobs show one of these states: `running`, `finished`, `finished_with_
 
 **What the sandbox doesn't cover:**
 
-- A task can still **read** other files on your Mac.
+- A task can still **read** other files on your computer.
 - Changes inside the repo are real, so check `git diff`.
 
 **No call backs:** the other tool can't call back into the bridge. It asks questions in a `QUESTIONS:` block instead.
@@ -286,7 +327,7 @@ Put your instructions in `--prompt`, never inside the plan file. If you edit the
 - Bridge use inside a subagent is in the subagent's own transcript, not the session's, so it does not count.
 - A review with `--file` and no `--diff` watches only those files for `CHANGED_DURING_REVIEW`. Edits elsewhere in the repo, often by another session, don't void it. Add `--diff` when the reviewer should judge repo changes too.
 - If the hook itself runs past its 30-second limit, Claude Code goes on without it.
-- If the hook crashes, or `python3` is broken, the hook ends with an exit code other than 2. Claude Code treats that as a non-blocking error, so the plan goes through.
+- If the hook crashes, or `python3` is broken (on Windows: no usable Python is found), the hook ends with an exit code other than 2. Claude Code treats that as a non-blocking error, so the plan goes through.
 - There is no Copilot CLI hook yet. Copilot follows the same rule from `SKILL.md` and can run `proof` itself.
 - **If the guardrail blocks you and you are stuck,** disable the plugin (`/plugin`), or leave plan mode by hand. Enable it again to turn the guardrail back on.
 - A resumed session keeps its earlier transcript, so its earlier bridge use and delegate jobs still count. Run a fresh review of the plan, or start a new session.
@@ -391,10 +432,28 @@ Useful options:
 | `TOPIC_BUSY` | Another call is using that topic. Wait, or use another topic. |
 | `BUDGET_EXCEEDED` | Wait until tomorrow, or raise the limit in `~/.ai-bridge/budget.json` |
 | `UNSAFE_TOOLS` after a Copilot update | Copilot changed its tool list. Use `--to claude` until the script is updated. |
-| `UNSAFE_POLICY` | Run delegate from a project folder, not from your home folder itself |
+| `UNSAFE_POLICY` | Run delegate from a project folder, not from your home folder itself. On native Windows delegate is always refused: see [Windows](#windows). |
+| Windows: `Python was not found` or `no Python 3.9 or newer was found` | Install Python from python.org, or set `AI_BRIDGE_PYTHON`. See [Windows](#windows). |
 | `NOT_SUPPORTED` with `--allow-domain` | Send the task to Claude instead of Copilot |
 | `orphaned_running` | Run `stop <job-id>` |
 | Claude Code can't leave plan mode: "ai-bridge guardrail" | Do what the reason says: send the plan file unchanged for review with `--file`, fix it until the latest review (by Copilot or Claude) is `APPROVE`, and finish or stop any running delegate job. A job that ended without finishing is cleared by reviewing the plan again after it ended. Then try again. |
 | `unverified` | `stop` refuses (exit 17). Check the process ID it prints, then end it by hand if it is yours |
 | Copilot doesn't list the skill | Run `copilot plugin list`. If ai-bridge is missing, install it again (see [Set-up](#set-up)). |
 | `/ai-bridge` does nothing in Copilot Chat in VS Code | Run **Developer: Reload Window**, and make sure the chat is in **Agent** mode |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s plugins/ai-bridge/tests
+```
+
+They need no network and call no AI. They run on macOS, Linux and Windows, also in GitHub Actions for each pull request.
+
+## Changes
+
+**1.0.1**
+
+- Works on native Windows: review, discuss, `proof` and the plan guardrail. Delegate is refused there; use WSL2.
+- What differs between systems now lives in one file, `scripts/bridge_platform.py`. Nothing changes on macOS and Linux.
+- The plan hook starts through `hooks/run_python.sh`. On macOS and Linux that only runs `python3`, as before.
+- Added tests.

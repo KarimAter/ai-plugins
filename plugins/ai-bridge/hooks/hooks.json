@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/ai-bridge/hooks/require_bridge_proof.py\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/ai-bridge/hooks/run_python.sh\" \"${CLAUDE_PLUGIN_ROOT}/skills/ai-bridge/hooks/require_bridge_proof.py\"",
             "timeout": 30
           }
         ]
